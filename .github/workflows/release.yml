@@ -29,10 +29,12 @@ jobs:
           New-Item -ItemType Directory -Force stage | Out-Null
           Copy-Item build\bin\wnusb-server.exe, build\bin\wnusb-client.exe stage\
           windeployqt --release --no-translations --compiler-runtime stage\wnusb-server.exe stage\wnusb-client.exe
+      - name: Fetch pinned upstream installers (SHA-256 verified) and licence texts
+        run: .\scripts\fetch-upstream.ps1 -Role all
       - name: Build installer (Inno Setup)
         run: |
           $version = "${{ github.ref_name }}".TrimStart('v')
-          iscc /DSourceDir="$env:GITHUB_WORKSPACE\stage" /DAppVersion=$version installer\wnusb.iss
+          iscc /DSourceDir="$env:GITHUB_WORKSPACE\stage" /DUpstreamDir="$env:GITHUB_WORKSPACE\dist\upstream" /DLicenseDir="$env:GITHUB_WORKSPACE\dist\licenses" /DAppVersion=$version installer\wnusb.iss
       - name: Publish GitHub Release
         shell: pwsh
         env:
@@ -44,12 +46,13 @@ jobs:
           $notes = @"
           ## wnusb $tag (UNVERIFIED pre-release)
 
-          Windows installer for the Qt 6 / C++ wnusb Server and Client apps.
+          Windows installer for the Qt 6 / C++ wnusb Server and Client apps. **This version bundles the two signed upstream installers** and installs them silently (components you can untick): [usbipd-win 5.3.0](https://github.com/dorssel/usbipd-win/releases/tag/v5.3.0) (server PC) and [usbip-win2 0.9.7.7](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.7.7) (client PC; restarts the USB 3.0 hubs and asks for a Windows restart).
 
-          **This build was NOT installed and NOT tested with real USB hardware or with two PCs.** It was only built, and its unit tests (mocked usbipd / usbip CLIs) were run, on a GitHub-hosted Windows runner. The installer was never run, Windows driver loading was never exercised, and nothing was verified end to end. Use it only to try it out on machines you can afford to break.
+          **This build was NOT installed and NOT tested with real USB hardware or with two PCs.** It was only built, and its unit tests (mocked usbipd / usbip CLIs) were run, on a GitHub-hosted Windows runner. The installer, including the silent upstream installs, was never run; Windows driver loading was never exercised; nothing was verified end to end. Use it only on machines you can afford to break.
 
           - Asset: ``$($exe.Name)`` (SHA-256 ``$hash``)
-          - The installer does **not** include usbipd-win or usbip-win2. Install them from their signed releases first: [usbipd-win v5.3.0](https://github.com/dorssel/usbipd-win/releases/tag/v5.3.0) on the server PC, [usbip-win2 v.0.9.7.7](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.7.7) on the client PC (restarts the PC).
+          - The upstream installers are embedded unmodified; their SHA-256 values were verified when the setup was built (the full values are in the README). No upstream source is vendored in the repository.
+          - Licences: usbipd-win and the VirtualBox USB drivers it ships are GPL-3.0; usbip-win2 is BSD-2-Clause. The license texts and links to the exact upstream source tags ([usbipd-win v5.3.0](https://github.com/dorssel/usbipd-win/tree/v5.3.0), [usbip-win2 v.0.9.7.7](https://github.com/vadimgrn/usbip-win2/tree/v.0.9.7.7)) are installed in ``licenses`` next to the apps; see also THIRD_PARTY.md.
           - **Security:** USB/IP is plain text on TCP 3240 with no encryption or authentication. Use only on a trusted, isolated LAN or inside a VPN.
           - The installer is not code-signed, so Windows SmartScreen will warn.
           - See the README for the two-PC test steps that are still to be done.

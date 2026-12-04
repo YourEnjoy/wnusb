@@ -4,7 +4,7 @@ Share a real USB device from one Windows PC (server) to another (client) over th
 
 **There is no driver code in this repository.** wnusb reuses two already-signed open-source USB/IP stacks as external processes and adds two small Qt 6 / C++ desktop apps on top. No terminal is needed to use them.
 
-| PC | App | Upstream stack (pinned, installed separately) | What the app does |
+| PC | App | Upstream stack (pinned; bundled unmodified in the setup) | What the app does |
 | --- | --- | --- | --- |
 | Server (the USB device is plugged in here) | `wnusb-server.exe` | [dorssel/usbipd-win](https://github.com/dorssel/usbipd-win) **v5.3.0** (GPL-3.0, wraps Oracle's VBoxUSB drivers) | lists the real USB devices, **Share** / **Unshare** |
 | Client (uses the remote device) | `wnusb-client.exe` | [vadimgrn/usbip-win2](https://github.com/vadimgrn/usbip-win2) **v.0.9.7.7** (BSD-2-Clause, signed UDE driver) | lists the server's shared devices, **Attach** / **Detach**, shows what is attached |
@@ -53,28 +53,43 @@ Why usbip-win2 0.9.7.7 and not the newer 0.9.8.x: the feasibility assessment rec
 
 ## Install
 
-Both PCs: Windows 10 1903+ x64 (Windows 11 fine). The client driver 0.9.7.7 is x64 only.
+Both PCs: Windows 10 1903+ x64 (Windows 11 fine; usbipd-win also supports ARM64, usbip-win2 0.9.7.7 is x64 only). The setup asks for administrator rights.
 
-**1. Install the upstream stack from its signed release.** The wnusb installer does **not** bundle them: they contain kernel drivers, usbipd-win and its drivers are GPL-3.0, and each should come straight from its signed release. See [THIRD_PARTY.md](THIRD_PARTY.md).
+**Recommended: run `wnusb-setup-<version>.exe`** from the [GitHub Releases](https://github.com/YourEnjoy/wnusb/releases) page. It bundles the two signed upstream installers, unmodified, and installs them silently together with the apps:
 
-Server PC (elevated PowerShell):
+| Setup type | Installs |
+| --- | --- |
+| Server only | wnusb Server + usbipd-win 5.3.0 (`msiexec /i ... /qn /norestart`) |
+| Client only | wnusb Client + usbip-win2 0.9.7.7 (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`) |
+| Both | everything (one PC that shares and attaches) |
+
+You can untick the two upstream components in a custom install. Notes:
+
+- If `usbipd.exe` / `usbip.exe` is already in its default folder the bundled installer is **skipped** and the existing install is left untouched (the apps warn if its version differs from the pin).
+- usbip-win2 restarts every USB 3.0 hub while installing (USB devices blink off and on) and its installer requires a Windows restart; wnusb setup asks for it at the end. Create a System Restore point first.
+- Upstream installer failures do not abort wnusb setup; a message names the release to install by hand.
+- `licenses\` next to the apps holds the upstream license texts, the GPL declaration for the VirtualBox drivers and `SOURCES.txt` with links to the exact upstream source tags (see "Bundled upstream components" below).
+- Silent run: `wnusb-setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TYPE=server` (or `client`, `both`).
+
+**Alternative: install the upstream stacks yourself** from their signed releases, then copy the `windeployqt` folder (see "Build"). Elevated PowerShell:
 
 ```powershell
 .\scripts\fetch-upstream.ps1 -Role server -Install     # downloads, verifies SHA-256, runs msiexec /qn
-# or run usbipd-win_5.3.0_x64.msi by hand; `winget install usbipd` installs the latest, not the pin
-```
-
-The MSI adds the `usbipd` service, `usbipd.exe` and a Windows Firewall rule that allows TCP 3240 from the **local subnet only**. Reboot if the Server app says the service is not running.
-
-Client PC (elevated PowerShell). Create a System Restore point first. Installing restarts **every** USB 3.0 hub, so all USB devices blink off and on, and the installer requires a restart.
-
-```powershell
 .\scripts\fetch-upstream.ps1 -Role client -Install     # Inno Setup /VERYSILENT /NORESTART
 ```
 
-**2. Install the wnusb apps.** Run `wnusb-setup-<version>.exe` (see "Installer"), choose Server, Client or both, and follow the wizard. It checks for the upstream tools afterwards and tells you what is missing. Or skip the installer and copy the folder produced by `windeployqt` (see "Build").
+The usbipd-win MSI adds the `usbipd` service, `usbipd.exe` and a Windows Firewall rule that allows TCP 3240 from the **local subnet only**. Reboot if the Server app says the service is not running.
 
 The apps find `usbipd.exe` / `usbip.exe` in their default install folders (`C:\Program Files\usbipd-win\`, `C:\Program Files\USBip\`), then on `PATH`. Override with **Tools > ... location** in the window or the environment variables `WNUSB_USBIPD_EXE` / `WNUSB_USBIP_EXE`.
+
+### Bundled upstream components (licenses and source)
+
+| Component | Licence | Exact source |
+| --- | --- | --- |
+| usbipd-win 5.3.0 (+ Oracle VirtualBox 7.2.2 `VBoxUSB`/`VBoxUSBMon` drivers) | GPL-3.0-only (drivers: GPL-3.0) | [tag v5.3.0](https://github.com/dorssel/usbipd-win/tree/v5.3.0), commit `aa3db8b8...`; VirtualBox source: <https://download.virtualbox.org/virtualbox/7.2.2/> |
+| usbip-win2 0.9.7.7 | BSD-2-Clause | [tag v.0.9.7.7](https://github.com/vadimgrn/usbip-win2/tree/v.0.9.7.7), commit `7c219953...` |
+
+They are redistributed as the **unmodified official release assets**; `scripts/fetch-upstream.ps1 -Role all` downloads them in CI, verifies the SHA-256 values in the pins table above and aborts on a mismatch. No upstream source or kernel code is in this repository. See [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Use
 
@@ -135,16 +150,19 @@ Tests use Qt Test with a fake `ICommandRunner` that stands in for `usbipd.exe` /
 [`installer/wnusb.iss`](installer/wnusb.iss) is an **Inno Setup 6.3+** script. Why Inno Setup rather than WiX or the Qt Installer Framework:
 
 - It is the same tool usbip-win2 itself uses, so the two-installer experience on the client is consistent.
-- One scriptable file, a single self-contained `setup.exe`, Server/Client component selection and Start Menu shortcuts with a few lines; no XML toolchain (WiX) and no separate framework to ship and sign (QtIFW).
+- One scriptable file, a single self-contained `setup.exe`, Server/Client component selection, silent child installers (`Exec` + result-code checks), Start Menu shortcuts and an optional restart prompt in a few lines; no XML toolchain (WiX) and no separate framework to ship and sign (QtIFW).
 - `iscc` is preinstalled on GitHub's Windows runners, so CI can build it.
 
-It packages the `windeployqt` output and does **not** bundle usbipd-win or usbip-win2; at the end of the wizard it checks the default install paths and tells the user which signed release to install. Build it with:
+The script embeds the `windeployqt` output, the verified upstream installers and the license texts. Build it (after the "Build" steps) with:
 
 ```bat
-iscc /DSourceDir=%CD%\stage /DAppVersion=0.1.0 installer\wnusb.iss
+powershell -File scripts\fetch-upstream.ps1 -Role all
+iscc /DSourceDir=%CD%\stage /DUpstreamDir=%CD%\dist\upstream /DLicenseDir=%CD%\dist\licenses /DAppVersion=0.1.1 installer\wnusb.iss
 ```
 
-**Installer status: compiles, not installed or run.** The CI `windows` job (GitHub-hosted `windows-2022`) compiles it with `iscc` and uploads `wnusb-windows-unverified`. Nobody has run that setup.exe, so install/uninstall, shortcuts, the manifest elevation prompt and the upstream-tool check are unverified. It is not "tested" until a run on a cloud Windows machine exists.
+Releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml) when an annotated `v*` tag is pushed; it publishes the setup as a GitHub pre-release.
+
+**Installer status: compiles, not installed or run.** CI (GitHub-hosted `windows-2022`) compiles it with `iscc`. Nobody has run that setup.exe, so install/uninstall, the silent msiexec / usbip-win2 installs, restart handling, shortcuts and the manifest elevation prompt are unverified. It is not "tested" until a run on a cloud Windows machine exists.
 
 ## Two-PC test (still to do on two cloud Windows machines)
 
@@ -175,7 +193,7 @@ Done in the Linux dev VM (Qt 6.4.2, GCC 13, offscreen platform):
 **Not tested:**
 
 - Running the Windows apps: the `requireAdministrator` manifest prompt, `CREATE_NO_WINDOW` handling and the Windows look of the windows are unverified (the CI runner only builds and runs unit tests).
-- Installing or running the installer (`installer/wnusb.iss`): it compiles in CI, nothing more.
+- Installing or running the installer (`installer/wnusb.iss`), including the silent upstream installs: it compiles in CI, nothing more.
 - Any real USB hardware, both upstream installers, **Windows driver loading**, the network path between two PCs, Device Manager contents, HVCI / Secure Boot behaviour. The Linux VM cannot run the Windows USB drivers, so this requires **two cloud Windows machines** (one server, one client); the steps are in "Two-PC test". Nothing was run on any personal or self-hosted PC.
 - Output parsing is checked against the upstream source code, not against real captured output, so the first run on Windows is also the first real validation of the parsers.
 
@@ -188,7 +206,8 @@ src/ui/                  shared widgets (security banner, log pane, program-loca
 src/server/              wnusb-server app
 src/client/              wnusb-client app
 packaging/windows/       Server manifest for MinGW builds
-installer/wnusb.iss      Inno Setup script
+installer/wnusb.iss      Inno Setup script (bundles the verified upstream installers)
+installer/licenses/      SOURCES.txt: upstream source tags and GPL written offer
 tests/                   Qt Test suites + fake upstream CLI
 scripts/                 fetch-upstream.ps1, verify-upstream-cli.sh
 THIRD_PARTY.md           upstream and Qt licenses, distribution notes

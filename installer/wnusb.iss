@@ -1,19 +1,28 @@
-; Inno Setup 6.3+ script for the wnusb Server and Client apps.
+; Inno Setup 6.3+ script for wnusb: the Server and Client apps plus the two
+; UNMODIFIED, signed upstream installers they depend on.
 ;
-; Build (on Windows, after "cmake --build" and "windeployqt"):
-;   iscc /DSourceDir=C:\path\to\stage /DAppVersion=0.1.0 installer\wnusb.iss
-; SourceDir must contain wnusb-server.exe, wnusb-client.exe and the Qt files
-; produced by windeployqt for BOTH executables (one shared folder).
+; Build (on Windows):
+;   1. cmake --build ...; windeployqt both exes into one folder (SourceDir)
+;   2. scripts\fetch-upstream.ps1 -Role all      (downloads the pinned installers,
+;      verifies their SHA-256, fetches the upstream licence texts)
+;   3. iscc /DSourceDir=C:\abs\stage /DUpstreamDir=C:\abs\dist\upstream ^
+;           /DLicenseDir=C:\abs\dist\licenses /DAppVersion=0.1.1 installer\wnusb.iss
 ;
-; This installer deliberately does NOT contain usbipd-win or usbip-win2. They
-; carry kernel drivers and must be installed from their signed upstream
-; releases; see README.md and THIRD_PARTY.md. The wizard only checks for them
-; and tells the user what is missing.
+; Bundled (never modified, never rebuilt, no upstream source in this repo):
+;   usbipd-win 5.3.0   usbipd-win_5.3.0_x64.msi / _arm64.msi   GPL-3.0-only (+ VirtualBox USB drivers, GPL-3.0)
+;   usbip-win2 0.9.7.7 USBip-0.9.7.7-x64.exe                  BSD-2-Clause
+; Licence texts and the exact upstream source tags go to {app}\licenses.
 ;
-; STATUS: not compiled or run on Windows yet (no Windows machine was available).
+; STATUS: compiles in CI. The resulting setup has NOT been installed or run.
 
 #ifndef SourceDir
   #error Pass /DSourceDir=<folder with the windeployqt output>
+#endif
+#ifndef UpstreamDir
+  #error Pass /DUpstreamDir=<folder with the verified upstream installers>
+#endif
+#ifndef LicenseDir
+  #error Pass /DLicenseDir=<folder with the upstream licence texts>
 #endif
 #ifndef AppVersion
   #define AppVersion "0.1.0"
@@ -48,36 +57,134 @@ Name: "client"; Description: "Client only (the PC that uses the remote device)"
 Name: "custom"; Description: "Custom"; Flags: iscustom
 
 [Components]
-Name: "server"; Description: "wnusb Server (needs usbipd-win)"; Types: both server custom
-Name: "client"; Description: "wnusb Client (needs usbip-win2)"; Types: both client custom
+Name: "server"; Description: "wnusb Server app"; Types: both server custom
+Name: "client"; Description: "wnusb Client app"; Types: both client custom
+Name: "usbipd"; Description: "usbipd-win 5.3.0 (signed upstream driver stack for sharing; installed silently)"; Types: both server custom
+Name: "usbip"; Description: "usbip-win2 0.9.7.7 (signed upstream driver stack for attaching; installed silently, restarts the PC)"; Types: both client custom
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD_PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#LicenseDir}\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "licenses\SOURCES.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+
+; Upstream installers: embedded unmodified, extracted at install time only.
+Source: "{#UpstreamDir}\usbipd-win_5.3.0_x64.msi"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#UpstreamDir}\usbipd-win_5.3.0_arm64.msi"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#UpstreamDir}\USBip-0.9.7.7-x64.exe"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Icons]
 Name: "{group}\wnusb Server"; Filename: "{app}\wnusb-server.exe"; Components: server
 Name: "{group}\wnusb Client"; Filename: "{app}\wnusb-client.exe"; Components: client
+Name: "{group}\wnusb licenses and source links"; Filename: "{app}\licenses\SOURCES.txt"
 Name: "{group}\Uninstall wnusb"; Filename: "{uninstallexe}"
 
 [Code]
-procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Msg: String;
+  RestartNeeded: Boolean;
+  Notes: String;
+
+procedure AddNote(const Text: String);
 begin
-  if (CurStep <> ssPostInstall) or WizardSilent then
+  Notes := Notes + Text + #13#10#13#10;
+  Log(Text);
+end;
+
+procedure Status(const Text: String);
+begin
+  if not WizardSilent then
+  begin
+    WizardForm.StatusLabel.Caption := Text;
+    WizardForm.Refresh;
+  end;
+  Log(Text);
+end;
+
+// msiexec: 0 = ok, 3010 = ok but restart required, 1638 = another version is installed.
+procedure InstallUsbipd;
+var
+  FileName: String;
+  ResultCode: Integer;
+begin
+  if FileExists(ExpandConstant('{#UsbipdPath}')) then
+  begin
+    AddNote('usbipd-win is already installed; it was left untouched. wnusb is only verified against 5.3.0.');
     Exit;
-  Msg := '';
-  if WizardIsComponentSelected('server') and not FileExists(ExpandConstant('{#UsbipdPath}')) then
-    Msg := Msg + 'usbipd-win 5.3.0 was not found. Install the signed MSI from' + #13#10 +
-      'https://github.com/dorssel/usbipd-win/releases/tag/v5.3.0' + #13#10 +
-      'before using wnusb Server.' + #13#10#13#10;
-  if WizardIsComponentSelected('client') and not FileExists(ExpandConstant('{#UsbipPath}')) then
-    Msg := Msg + 'usbip-win2 0.9.7.7 was not found. Install the signed installer from' + #13#10 +
-      'https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.7.7' + #13#10 +
-      'before using wnusb Client. It restarts the PC.' + #13#10#13#10;
-  if Msg <> '' then
-    MsgBox(Msg + 'wnusb does not bundle these drivers. USB/IP traffic is not encrypted: use a trusted LAN only.',
-      mbInformation, MB_OK);
+  end;
+  if IsArm64 then
+    FileName := 'usbipd-win_5.3.0_arm64.msi'
+  else
+    FileName := 'usbipd-win_5.3.0_x64.msi';
+  Status('Installing usbipd-win 5.3.0 (signed upstream installer)...');
+  ExtractTemporaryFile(FileName);
+  if not Exec(ExpandConstant('{sys}\msiexec.exe'), '/i "' + ExpandConstant('{tmp}\') + FileName + '" /qn /norestart',
+              '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    AddNote('Could not start msiexec for usbipd-win. Install ' + FileName + ' from ' +
+      'https://github.com/dorssel/usbipd-win/releases/tag/v5.3.0 yourself.')
+  else if ResultCode = 3010 then
+  begin
+    RestartNeeded := True;
+    AddNote('usbipd-win was installed; restart Windows before sharing devices.');
+  end
+  else if ResultCode <> 0 then
+    AddNote('The usbipd-win installer returned code ' + IntToStr(ResultCode) + '. Install ' + FileName +
+      ' from https://github.com/dorssel/usbipd-win/releases/tag/v5.3.0 yourself.');
+end;
+
+// usbip-win2 is an Inno Setup installer that always asks for a restart and
+// restarts every USB 3.0 hub while installing.
+procedure InstallUsbip;
+var
+  ResultCode: Integer;
+begin
+  if FileExists(ExpandConstant('{#UsbipPath}')) then
+  begin
+    AddNote('usbip-win2 is already installed; it was left untouched. wnusb is only verified against 0.9.7.7.');
+    Exit;
+  end;
+  if IsArm64 then
+  begin
+    AddNote('usbip-win2 0.9.7.7 only ships an x64 driver and was NOT installed on this ARM64 PC.');
+    Exit;
+  end;
+  Status('Installing usbip-win2 0.9.7.7 (signed upstream installer; USB 3.0 hubs restart)...');
+  ExtractTemporaryFile('USBip-0.9.7.7-x64.exe');
+  if not Exec(ExpandConstant('{tmp}\USBip-0.9.7.7-x64.exe'), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-',
+              '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    AddNote('Could not start the usbip-win2 installer. Install it yourself from ' +
+      'https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.7.7')
+  else if ResultCode <> 0 then
+    AddNote('The usbip-win2 installer returned code ' + IntToStr(ResultCode) + '. Install it yourself from ' +
+      'https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.7.7')
+  else
+    RestartNeeded := True;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep <> ssPostInstall then
+    Exit;
+  Notes := '';
+  if WizardIsComponentSelected('usbipd') then
+    InstallUsbipd
+  else if WizardIsComponentSelected('server') and not FileExists(ExpandConstant('{#UsbipdPath}')) then
+    AddNote('usbipd-win 5.3.0 is not installed and was not selected. wnusb Server needs it: ' +
+      'https://github.com/dorssel/usbipd-win/releases/tag/v5.3.0');
+  if WizardIsComponentSelected('usbip') then
+    InstallUsbip
+  else if WizardIsComponentSelected('client') and not FileExists(ExpandConstant('{#UsbipPath}')) then
+    AddNote('usbip-win2 0.9.7.7 is not installed and was not selected. wnusb Client needs it: ' +
+      'https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.7.7');
+  if RestartNeeded then
+    AddNote('Restart Windows before first use so the USB drivers load.');
+  if Notes <> '' then
+    SuppressibleMsgBox(Notes + 'USB/IP traffic is not encrypted: use a trusted LAN only. ' +
+      'Licences and source links: ' + ExpandConstant('{app}\licenses\SOURCES.txt'),
+      mbInformation, MB_OK, IDOK);
+end;
+
+function NeedRestart(): Boolean;
+begin
+  Result := RestartNeeded;
 end;

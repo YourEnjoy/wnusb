@@ -5,14 +5,17 @@
 
 .PARAMETER Role
   server -> dorssel/usbipd-win 5.3.0 (MSI); client -> vadimgrn/usbip-win2 0.9.7.7 (Inno Setup EXE).
+  all    -> every pinned installer (x64 and ARM64 MSI, x64 EXE) plus the upstream license texts, for
+            building installer\wnusb.iss (used by CI). Cannot be combined with -Install.
 
 .EXAMPLE
   .\scripts\fetch-upstream.ps1 -Role server
   .\scripts\fetch-upstream.ps1 -Role client -Install
 #>
 param(
-  [Parameter(Mandatory)][ValidateSet('server', 'client')][string]$Role,
+  [Parameter(Mandatory)][ValidateSet('server', 'client', 'all')][string]$Role,
   [string]$OutDir = (Join-Path $PSScriptRoot '..\dist\upstream'),
+  [string]$LicenseDir = (Join-Path $PSScriptRoot '..\dist\licenses'),
   [switch]$Install
 )
 $ErrorActionPreference = 'Stop'
@@ -24,17 +27,41 @@ $assets = @{
   'server-arm64' = @{ Url = 'https://github.com/dorssel/usbipd-win/releases/download/v5.3.0/usbipd-win_5.3.0_arm64.msi'; Sha256 = 'efd7c4eb99b144c1623e616064a7b262f83d0994b0d7fde16c95d4b07528b24d' }
   'client-x64'   = @{ Url = 'https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.7.7/USBip-0.9.7.7-x64.exe';  Sha256 = '51620fa5f9f8be5932bc9d786deee557ce06d5407a99cab490dcfac71f185fea' }
 }
+function Get-Verified($asset) {
+  New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+  $file = Join-Path $OutDir ([IO.Path]::GetFileName($asset.Url))
+  if (-not (Test-Path $file)) { Invoke-WebRequest -Uri $asset.Url -OutFile $file }
+  $hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
+  if ($hash -ne $asset.Sha256) { Remove-Item $file; throw "SHA-256 mismatch for $file`n got  $hash`n want $($asset.Sha256)" }
+  Write-Host "OK  $file (sha256 verified)"
+  $sig = Get-AuthenticodeSignature $file
+  Write-Host "Authenticode: $($sig.Status) / $($sig.SignerCertificate.Subject)"
+  return $file
+}
+
+if ($Role -eq 'all') {
+  if ($Install) { throw '-Role all only downloads; install with -Role server or -Role client.' }
+  foreach ($k in 'server-x64', 'server-arm64', 'client-x64') { [void](Get-Verified $assets[$k]) }
+  # License texts and the GPL declaration for the drivers, from the pinned upstream commits (not tags, which can move).
+  New-Item -ItemType Directory -Force -Path $LicenseDir | Out-Null
+  $texts = @{
+    'usbipd-win-COPYING.md'        = 'https://raw.githubusercontent.com/dorssel/usbipd-win/aa3db8b82c4cb5071fd31bc54211606c70886912/COPYING.md'
+    'usbipd-win-Drivers-README.md' = 'https://raw.githubusercontent.com/dorssel/usbipd-win/aa3db8b82c4cb5071fd31bc54211606c70886912/Drivers/README.md'
+    'Qt-LGPL-3.0-only.txt'         = 'https://raw.githubusercontent.com/qt/qtbase/v6.8.0/LICENSES/LGPL-3.0-only.txt'
+    'usbip-win2-LICENSE.txt'       = 'https://raw.githubusercontent.com/vadimgrn/usbip-win2/7c219953101cc5d0ec9a0bcb3eb87259cf72bedd/LICENSE.txt'
+  }
+  foreach ($name in $texts.Keys) {
+    $dest = Join-Path $LicenseDir $name
+    Invoke-WebRequest -Uri $texts[$name] -OutFile $dest
+    if ((Get-Item $dest).Length -lt 500) { throw "License file $name is unexpectedly small" }
+    Write-Host "OK  $dest"
+  }
+  return
+}
+
 $asset = $assets["$Role-$arch"]
 if (-not $asset) { throw "No pinned $Role installer for $arch (usbip-win2 0.9.7.7 only ships x64)." }
-
-New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$file = Join-Path $OutDir ([IO.Path]::GetFileName($asset.Url))
-if (-not (Test-Path $file)) { Invoke-WebRequest -Uri $asset.Url -OutFile $file }
-$hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
-if ($hash -ne $asset.Sha256) { Remove-Item $file; throw "SHA-256 mismatch for $file`n got  $hash`n want $($asset.Sha256)" }
-Write-Host "OK  $file (sha256 verified)"
-$sig = Get-AuthenticodeSignature $file
-Write-Host "Authenticode: $($sig.Status) / $($sig.SignerCertificate.Subject)"
+$file = Get-Verified $asset
 
 if (-not $Install) {
   Write-Host 'Not installing (pass -Install, or run the installer yourself).'
