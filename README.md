@@ -144,7 +144,7 @@ It packages the `windeployqt` output and does **not** bundle usbipd-win or usbip
 iscc /DSourceDir=%CD%\stage /DAppVersion=0.1.0 installer\wnusb.iss
 ```
 
-**Installer status: written, not compiled or run on Windows.** The CI `windows` job builds it and uploads `wnusb-windows-unverified`; nothing was installed or launched from it.
+**Installer status: compiles, not installed or run.** The CI `windows` job (GitHub-hosted `windows-2022`) compiles it with `iscc` and uploads `wnusb-windows-unverified`. Nobody has run that setup.exe, so install/uninstall, shortcuts, the manifest elevation prompt and the upstream-tool check are unverified. It is not "tested" until a run on a cloud Windows machine exists.
 
 ## Two-PC test (still to do on two cloud Windows machines)
 
@@ -167,14 +167,15 @@ Not expected to work in this phase: webcams and audio (isochronous), USB 3.x cap
 
 Done in the Linux dev VM (Qt 6.4.2, GCC 13, offscreen platform):
 
+- On a GitHub-hosted Windows runner (CI job `windows`, MSVC 2022, Qt 6.8): the apps build, all 5 Qt Test executables pass (mocked upstream CLIs, offscreen), `windeployqt` runs and `iscc` compiles the installer. Nothing is launched with real upstream tools there.
 - The Qt build is warning-free with `-Wall -Wextra -Wpedantic`; 5 Qt Test executables pass: argv construction for every command, validation (option-like values never reach an upstream CLI), parsers for `usbipd state` JSON and `usbip list` / `port` / `attach --terse` output, error and administrator-rights hints, the real process runner (timeout, exit codes, no shell interpretation), tool-location order, and offscreen GUI tests of both windows against a fake runner.
 - `scripts/verify-upstream-cli.sh` against the pinned upstream sources: both commit hashes match, and all options, subcommands, output formats, the state JSON fields, TCP 3240, the local-subnet firewall scope and the `usbipd` service name exist in those sources.
 - Installer SHA-256 values match the real release assets.
 
 **Not tested:**
 
-- Any Windows build. The MSVC / Qt 6.8 / `windeployqt` / Inno Setup path only exists in CI configuration and has not run; the `requireAdministrator` manifest, `CREATE_NO_WINDOW` handling and the Windows look of the windows are unverified.
-- The installer (`installer/wnusb.iss`): not compiled, not run.
+- Running the Windows apps: the `requireAdministrator` manifest prompt, `CREATE_NO_WINDOW` handling and the Windows look of the windows are unverified (the CI runner only builds and runs unit tests).
+- Installing or running the installer (`installer/wnusb.iss`): it compiles in CI, nothing more.
 - Any real USB hardware, both upstream installers, **Windows driver loading**, the network path between two PCs, Device Manager contents, HVCI / Secure Boot behaviour. The Linux VM cannot run the Windows USB drivers, so this requires **two cloud Windows machines** (one server, one client); the steps are in "Two-PC test". Nothing was run on any personal or self-hosted PC.
 - Output parsing is checked against the upstream source code, not against real captured output, so the first run on Windows is also the first real validation of the parsers.
 
