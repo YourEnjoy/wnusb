@@ -17,7 +17,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-# Keep in sync with internal/pins/pins.go and README.md.
+# Keep in sync with cmake/pins.cmake and README.md.
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
 $assets = @{
   'server-x64'   = @{ Url = 'https://github.com/dorssel/usbipd-win/releases/download/v5.3.0/usbipd-win_5.3.0_x64.msi';   Sha256 = '1c984914aec944de19b64eff232421439629699f8138e3ddc29301175bc6d938' }

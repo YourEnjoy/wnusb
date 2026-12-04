@@ -5,8 +5,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-pins="$root/internal/pins/pins.go"
-pin() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"\(.*\)\"/\1/p" "$pins"; }
+pins="$root/cmake/pins.cmake"
+pin() { sed -n "s/^set($1 \"\(.*\)\")/\1/p" "$pins"; }
 
 work="${1:-$(mktemp -d)}"
 fail=0
@@ -19,12 +19,12 @@ fetch() { # name url tag commit
   if [ "$got" = "$4" ]; then echo "ok   $1 $3 is commit $4"; else echo "FAIL $1 $3 is $got, pinned $4"; fail=1; fi
 }
 
-fetch usbipd-win https://github.com/dorssel/usbipd-win.git "$(pin UsbipdWinTag)" "$(pin UsbipdWinCommit)"
-fetch usbip-win2 https://github.com/vadimgrn/usbip-win2.git "$(pin UsbipWin2Tag)" "$(pin UsbipWin2Commit)"
+fetch usbipd-win https://github.com/dorssel/usbipd-win.git "$(pin WNUSB_USBIPD_TAG)" "$(pin WNUSB_USBIPD_COMMIT)"
+fetch usbip-win2 https://github.com/vadimgrn/usbip-win2.git "$(pin WNUSB_USBIP_TAG)" "$(pin WNUSB_USBIP_COMMIT)"
 
 d="$work/usbipd-win"
 p="$d/Usbipd/Program.cs"
-echo "--- usbipd-win CLI used by internal/usbipd"
+echo "--- usbipd-win CLI used by src/core/UsbipdClient.cpp"
 check "$p" 'new Command("bind"' 'usbipd bind'
 check "$p" 'new Command("unbind"' 'usbipd unbind'
 check "$p" 'new Command("state"' 'usbipd state'
@@ -43,7 +43,7 @@ check "$d/Installer/Server.wxs" 'Scope="localSubnet"' 'upstream firewall rule is
 check "$d/Installer/Server.wxs" 'Name="usbipd"' 'service name usbipd (sc query usbipd)'
 
 u="$work/usbip-win2/userspace/usbip"
-echo "--- usbip-win2 CLI used by internal/usbip"
+echo "--- usbip-win2 CLI used by src/core/UsbipClient.cpp"
 check "$u/usbip.cpp" 'add_subcommand("attach"' 'usbip attach'
 check "$u/usbip.cpp" 'add_subcommand("detach"' 'usbip detach'
 check "$u/usbip.cpp" 'add_subcommand("list"' 'usbip list'

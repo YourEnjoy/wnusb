@@ -1,0 +1,13 @@
+function(wnusb_add_test name)
+  add_executable(${name} ${name}.cpp)
+  target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(${name} PRIVATE Qt6::Test ${ARGN})
+  add_test(NAME ${name} COMMAND ${name})
+  set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endfunction()
+
+wnusb_add_test(tst_validate wnusb_core)
+wnusb_add_test(tst_usbipd wnusb_core)
+wnusb_add_test(tst_usbip wnusb_core)
+wnusb_add_test(tst_runner wnusb_core)
+wnusb_add_test(tst_gui wnusb_server_lib wnusb_client_lib)

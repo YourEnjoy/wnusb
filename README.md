@@ -2,12 +2,12 @@
 
 Share a real USB device from one Windows PC (server) to another (client) over the network. On the client the device shows up in Device Manager as the real thing: same VID/PID, strings and descriptors, and the vendor's own driver loads.
 
-**Phase 0 contains no driver code.** It reuses two already-signed open-source USB/IP stacks as external processes and adds a small control app, `wnusb.exe`, on top:
+**There is no driver code in this repository.** wnusb reuses two already-signed open-source USB/IP stacks as external processes and adds two small Qt 6 / C++ desktop apps on top. No terminal is needed to use them.
 
-| PC | Role | Upstream stack (pinned) | What runs |
+| PC | App | Upstream stack (pinned, installed separately) | What the app does |
 | --- | --- | --- | --- |
-| Server | owns the real USB device and shares it | [dorssel/usbipd-win](https://github.com/dorssel/usbipd-win) **v5.3.0** (GPL-3.0, wraps Oracle's VBoxUSB drivers) | `usbipd` Windows service (TCP 3240) + `usbipd.exe` + `wnusb.exe server ...` |
-| Client | presents the virtual USB device | [vadimgrn/usbip-win2](https://github.com/vadimgrn/usbip-win2) **v.0.9.7.7** (BSD-2-Clause) | `usbip2_ude` + `usbip2_filter` drivers + `usbip.exe` + `wnusb.exe client ...` |
+| Server (the USB device is plugged in here) | `wnusb-server.exe` | [dorssel/usbipd-win](https://github.com/dorssel/usbipd-win) **v5.3.0** (GPL-3.0, wraps Oracle's VBoxUSB drivers) | lists the real USB devices, **Share** / **Unshare** |
+| Client (uses the remote device) | `wnusb-client.exe` | [vadimgrn/usbip-win2](https://github.com/vadimgrn/usbip-win2) **v.0.9.7.7** (BSD-2-Clause, signed UDE driver) | lists the server's shared devices, **Attach** / **Detach**, shows what is attached |
 
 ```
  Server PC                                   Client PC
@@ -16,13 +16,25 @@ Share a real USB device from one Windows PC (server) to another (client) over th
  VBoxUSB drivers (signed)                    usbip2_ude / usbip2_filter (signed)
    |                                            |
  usbipd service  <--- USB/IP, TCP 3240 --->  usbip.exe attach
-   ^                  (plain text!)             ^
- wnusb server ... (calls usbipd.exe)         wnusb client ... (calls usbip.exe)
+   ^                  (PLAIN TEXT!)             ^
+ wnusb-server.exe (runs usbipd.exe)          wnusb-client.exe (runs usbip.exe)
 ```
 
-Nothing is vendored. wnusb only runs the upstream CLIs, validates its arguments first, and parses their output.
+The real device stays owned by the server PC while it is only *shared*; it is handed to a client while that client is attached. Nothing is vendored: the apps run the upstream CLIs as external processes, validate every value before it reaches a command line, and parse the output. The data path is the unchanged upstream USB/IP protocol on TCP 3240.
+
+## Security gap (read before using on a shared network)
+
+USB/IP as shipped by both upstreams is **plain TCP on port 3240 with no encryption and no authentication**. wnusb does not change the data path, and both apps show this warning at the top of their window.
+
+- Anyone who can reach port 3240 on the server can list the *shared* devices and attach one: read a shared drive, use a shared security key, or (the other direction, a malicious server) feed crafted descriptors to the client driver.
+- Traffic, including typed keystrokes, serial data and file contents, is readable and modifiable on the path.
+- Mitigations until the TLS follow-up: use only on a trusted, isolated LAN or inside a VPN; share only while testing and **Unshare all** afterwards; narrow the upstream firewall rule to the client, for example (elevated, not exercised here) `netsh advfirewall firewall set rule name="usbipd" new remoteip=<client-ip>`; never port-forward 3240.
+
+The planned follow-up (feasibility report) is a TLS 1.3 + mTLS tunnel: the client's `usbip attach` would target a local wnusb proxy on loopback, which tunnels to a proxy next to the server's loopback usbipd.
 
 ## Pinned versions
+
+The pins live in [`cmake/pins.cmake`](cmake/pins.cmake) (compiled into the apps, and read by `scripts/verify-upstream-cli.sh`). Each app shows whether the installed upstream tool matches its pin and warns if it does not.
 
 | Component | Version | Tag / commit | Installer | SHA-256 |
 | --- | --- | --- | --- | --- |
@@ -30,148 +42,153 @@ Nothing is vendored. wnusb only runs the upstream CLIs, validates its arguments 
 | usbipd-win (server, ARM64) | 5.3.0 | same | `usbipd-win_5.3.0_arm64.msi` | `efd7c4eb99b144c1623e616064a7b262f83d0994b0d7fde16c95d4b07528b24d` |
 | usbip-win2 (client) | 0.9.7.7 | `v.0.9.7.7` (note the dot) / `7c219953...` | [`USBip-0.9.7.7-x64.exe`](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.7.7) | `51620fa5f9f8be5932bc9d786deee557ce06d5407a99cab490dcfac71f185fea` |
 
-The pins live in `internal/pins/pins.go`; `wnusb versions` prints them.
-
 Why usbip-win2 0.9.7.7 and not the newer 0.9.8.x: the feasibility assessment recommends it, it is attestation-signed, and 0.9.7.8 had a spinlock regression (BSOD) while the 0.9.8.x notes say a large AI-assisted change set carries "a possibility of regression errors". Bump the pin deliberately after testing on hardware.
 
 ### Signing: test-signing is not required
 
-- usbip-win2 releases since 0.9.7.5 no longer install the project's test certificate; the 0.9.7.7 release notes say the driver is attestation signed and the README says the drivers are WHLK certified. The 0.9.7.7 installer carries an Authenticode signature (checked here: the PE certificate table is present with a Microsoft chain; run `Get-AuthenticodeSignature` yourself, `scripts/fetch-upstream.ps1` prints it).
+- usbip-win2 releases since 0.9.7.5 no longer install the project's test certificate; the 0.9.7.7 release notes say the driver is attestation signed and the README says the drivers are WHLK certified. The 0.9.7.7 installer carries an Authenticode signature with a Microsoft chain (the PE certificate table was checked; run `Get-AuthenticodeSignature` yourself, `scripts/fetch-upstream.ps1` prints it).
 - usbipd-win ships Oracle's VirtualBox 7.2.2 `VBoxUSB`/`VBoxUSBMon` binaries with their original signed `.cat` files (see its `Drivers/README.md`).
-- So `bcdedit /set testsigning on` is **not** needed and must **not** be used for this setup. If a PC has Secure Boot and HVCI on, that is the intended configuration. (I could not load the drivers in this build environment; the signing statements are from upstream.)
+- So `bcdedit /set testsigning on` is **not** needed and must **not** be used. These signing statements come from upstream; driver loading was not exercised here (see "What was and was not tested").
 - Do not install usbipd-win on a PC that has Oracle VirtualBox installed without reading the usbipd-win docs; both use `VBoxUSBMon`.
 
 ## Install
 
 Both PCs: Windows 10 1903+ x64 (Windows 11 fine). The client driver 0.9.7.7 is x64 only.
 
-**Server PC** (elevated PowerShell):
+**1. Install the upstream stack from its signed release.** The wnusb installer does **not** bundle them: they contain kernel drivers, usbipd-win and its drivers are GPL-3.0, and each should come straight from its signed release. See [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Server PC (elevated PowerShell):
 
 ```powershell
 .\scripts\fetch-upstream.ps1 -Role server -Install     # downloads, verifies SHA-256, runs msiexec /qn
 # or run usbipd-win_5.3.0_x64.msi by hand; `winget install usbipd` installs the latest, not the pin
 ```
 
-The installer adds the `usbipd` service, `usbipd.exe` (PATH) and a Windows Firewall rule `usbipd` that allows TCP 3240 from the **local subnet only**. Reboot if `wnusb doctor` says the service is not running.
+The MSI adds the `usbipd` service, `usbipd.exe` and a Windows Firewall rule that allows TCP 3240 from the **local subnet only**. Reboot if the Server app says the service is not running.
 
-**Client PC** (elevated PowerShell). Create a System Restore point first. Installing restarts **every** USB 3.0 hub on the PC, so all USB devices blink off and on.
+Client PC (elevated PowerShell). Create a System Restore point first. Installing restarts **every** USB 3.0 hub, so all USB devices blink off and on, and the installer requires a restart.
 
 ```powershell
 .\scripts\fetch-upstream.ps1 -Role client -Install     # Inno Setup /VERYSILENT /NORESTART
 ```
 
-Reboot afterwards (the installer is set to require a restart).
+**2. Install the wnusb apps.** Run `wnusb-setup-<version>.exe` (see "Installer"), choose Server, Client or both, and follow the wizard. It checks for the upstream tools afterwards and tells you what is missing. Or skip the installer and copy the folder produced by `windeployqt` (see "Build").
 
-**wnusb.exe on both PCs**: download `wnusb-windows-amd64.exe` (or `-arm64`) from a CI run, or build it:
+The apps find `usbipd.exe` / `usbip.exe` in their default install folders (`C:\Program Files\usbipd-win\`, `C:\Program Files\USBip\`), then on `PATH`. Override with **Tools > ... location** in the window or the environment variables `WNUSB_USBIPD_EXE` / `WNUSB_USBIP_EXE`.
+
+## Use
+
+**Server app** (`wnusb-server.exe`; asks for administrator rights because `usbipd bind` needs them). It lists every USB device with Bus ID, VID:PID, state (Not shared / Shared / Shared (forced) / Shared (unplugged) / Attached), the attached client and the description. Select a row:
+
+- **Share** runs `usbipd bind --busid B` (persists across reboots; the device stays usable on this PC until a client attaches it).
+- **Share (force)** runs `usbipd bind --busid B --force`, only for devices where plain Share fails. This PC cannot use the device at all until it is unshared.
+- **Unshare** runs `usbipd unbind --busid B`; **Unshare all** runs `usbipd unbind --all` (also clears shared devices that are currently unplugged). A client sees a surprise removal if it is attached.
+- The top of the window shows whether `usbipd.exe` is found, matches the pin, and the `usbipd` service is running. The list refreshes every 5 seconds. Every command and its result is shown in the log pane.
+
+**Client app** (`wnusb-client.exe`; normal user rights are enough for the app, the upstream tool may still ask for elevation). Enter the server's address and port (default 3240), click **List server devices**, select a device and click **Attach selected**. The lower table shows what is attached on this PC (virtual port, VID:PID, speed, server and bus ID); select a row and click **Detach selected**, or **Detach all**. **Open Device Manager** opens `devmgmt.msc`. Tick "Do not retry automatically" to pass `--once`; Tools > "Stop all automatic re-attach attempts" runs `usbip attach --stop-all`.
+
+### Which upstream command each button runs
+
+| App | Button | Upstream command (pinned CLI) |
+| --- | --- | --- |
+| Server | Refresh / list | `usbipd state` (JSON), `sc.exe query usbipd`, `usbipd --help` (first line = version) |
+| Server | Share [/ force] | `usbipd bind --busid B [--force]` |
+| Server | Unshare / Unshare all | `usbipd unbind --busid B` / `usbipd unbind --all` |
+| Client | List server devices | `usbip [--tcp-port N] list --remote H` |
+| Client | Attach selected | `usbip [--tcp-port N] attach --remote H --bus-id B --terse [--once]` |
+| Client | Detach selected / all | `usbip detach --port N` / `usbip detach --all` |
+| Client | (refresh, automatic) | `usbip port`, `usbip --version` |
+| Client | Tools > stop re-attach | `usbip attach --stop-all` |
+
+`usbipd attach` is not used: upstream implements it for WSL only. `--tcp-port` is a global `usbip` option and is placed before the subcommand. `scripts/verify-upstream-cli.sh` clones the pinned tags, checks the commit hashes and asserts that every option and output format the apps depend on exists in the upstream sources (it runs in CI).
+
+## Build
+
+Requirements: CMake 3.21+, Qt 6.4+ (Widgets, Network, Test) and a C++17 compiler. CI builds with Qt 6.8 / MSVC 2022 on Windows and the distribution's Qt 6 / GCC on Linux.
+
+Windows (x64, "x64 Native Tools" prompt for MSVC 2022, Qt in `PATH`, e.g. via the Qt online installer or `aqtinstall`):
+
+```bat
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+mkdir stage
+copy build\bin\wnusb-server.exe stage\
+copy build\bin\wnusb-client.exe stage\
+windeployqt --release --no-translations --compiler-runtime stage\wnusb-server.exe stage\wnusb-client.exe
+```
+
+`stage\` is then a self-contained folder with both apps. The Server executable carries a `requireAdministrator` manifest (MSVC linker option; an `.rc` manifest is used for MinGW), the Client uses `asInvoker`.
+
+Linux (build and unit tests only; the apps need the Windows upstream tools to do real work):
 
 ```sh
-make build        # needs Go 1.22+; cross-compiles from any OS, output in dist/
+sudo apt-get install cmake ninja-build g++ qt6-base-dev libgl1-mesa-dev
+cmake -S . -B build -G Ninja && cmake --build build
+QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
-Rename it to `wnusb.exe` and put it anywhere. It finds `usbipd.exe` / `usbip.exe` in their default install folders, then on `PATH`; override with `--usbipd-exe` / `--usbip-exe` or the env vars `WNUSB_USBIPD_EXE` / `WNUSB_USBIP_EXE`.
+Tests use Qt Test with a fake `ICommandRunner` that stands in for `usbipd.exe` / `usbip.exe` (argv assertions, parsers fed with fixtures reproducing the upstream output formats, validation rejections, error hints, the real `ProcessRunner` against stand-in processes, and the two main windows driven offscreen).
 
-Why Go: one static `.exe` with no runtime to install on either PC, trivial cross-compilation (this repo is built and tested from Linux), and `os/exec` plus the standard test tooling make it easy to unit-test the control logic against mocked driver CLIs. The feasibility report names Go or Rust for the later TLS data-path proxy; Phase 0 choosing Go keeps that option open.
+## Installer
 
-## Usage
+[`installer/wnusb.iss`](installer/wnusb.iss) is an **Inno Setup 6.3+** script. Why Inno Setup rather than WiX or the Qt Installer Framework:
 
-Run `wnusb doctor --role server` / `--role client` first on each PC.
+- It is the same tool usbip-win2 itself uses, so the two-installer experience on the client is consistent.
+- One scriptable file, a single self-contained `setup.exe`, Server/Client component selection and Start Menu shortcuts with a few lines; no XML toolchain (WiX) and no separate framework to ship and sign (QtIFW).
+- `iscc` is preinstalled on GitHub's Windows runners, so CI can build it.
 
-Server PC (elevated terminal; `bind` needs admin):
+It packages the `windeployqt` output and does **not** bundle usbipd-win or usbip-win2; at the end of the wizard it checks the default install paths and tells the user which signed release to install. Build it with:
 
-```powershell
-wnusb server list                          # BUSID, VID:PID, state, attached client, description
-wnusb server share --busid 1-2             # usbipd bind --busid 1-2   (persists across reboots)
-wnusb server share --hardware-id 1a86:7523 # by VID:PID
-wnusb server share --busid 1-2 --force     # only if usbipd says the host driver stack blocks sharing
-wnusb server status                        # service state + shared/attached devices
-wnusb server unshare --busid 1-2           # or --all; a client sees a surprise removal
+```bat
+iscc /DSourceDir=%CD%\stage /DAppVersion=0.1.0 installer\wnusb.iss
 ```
 
-Client PC (elevated terminal):
+**Installer status: written, not compiled or run on Windows.** The CI `windows` job builds it and uploads `wnusb-windows-unverified`; nothing was installed or launched from it.
 
-```powershell
-wnusb client list   --host 192.168.1.10                   # devices the server exports
-wnusb client attach --host 192.168.1.10 --busid 1-2       # prints the virtual hub port, e.g. 1
-wnusb client status                                       # attached virtual devices
-wnusb client detach --port 1                              # or --all
-wnusb client stop-attach --host 192.168.1.10 --busid 1-2  # cancel upstream's automatic re-attach (or --all)
-```
+## Two-PC test (still to do on two cloud Windows machines)
 
-Add `--dry-run` anywhere before the role to print the exact upstream command line instead of running it. `--tcp-port N` selects a non-default usbipd port.
-
-### Which upstream command each wnusb command runs
-
-| wnusb | Upstream command (pinned CLI) |
-| --- | --- |
-| `server list` / `status` | `usbipd state` (JSON), `sc.exe query usbipd` |
-| `server share --busid B [--force]` | `usbipd bind --busid B [--force]` |
-| `server share --hardware-id V:P` | `usbipd bind --hardware-id V:P [--force]` |
-| `server unshare --busid B` / `--all` | `usbipd unbind --busid B` / `usbipd unbind --all` |
-| `client list --host H` | `usbip list --remote H` |
-| `client attach --host H --busid B` | `usbip attach --remote H --bus-id B --terse` (`--once` with `--once`) |
-| `client detach --port N` / `--all` | `usbip detach --port N` / `usbip detach --all` |
-| `client stop-attach` | `usbip attach --remote H --bus-id B --stop` / `usbip attach --stop-all` |
-| `client status` | `usbip port` |
-| `doctor` | `usbipd --help` (first line is the version), `usbip --version`, `usbipd state`, `usbip port` |
-
-`usbipd attach` is not used: upstream implements it for WSL only. `--tcp-port` is a global `usbip` option and is placed before the subcommand. `scripts/verify-upstream-cli.sh` clones the pinned tags, checks the commit hashes and asserts that every option and output format wnusb depends on exists in the upstream sources (it runs in CI).
-
-## Two-PC manual test
-
-Prerequisites: both PCs on the same subnet (the upstream firewall rule only admits the local subnet), both stacks installed and rebooted, `wnusb doctor` green on each. Use a separate scratch PC or a spare device for the first run, never your only keyboard or mouse. Sharing makes the server PC lose the device while it is attached.
+Prerequisites: **two separate cloud Windows machines (one server, one client) on the same subnet** (the upstream firewall rule only admits the local subnet) that can load the Windows USB drivers and can receive a USB device on the server side, both upstream stacks installed and the PCs rebooted, wnusb installed. Do not use anyone's personal PC. Use a spare device for the first run, never your only keyboard or mouse.
 
 Try device classes in this order (easiest first, from the feasibility tiers):
 
 1. **USB-serial adapter** (CH340, CP210x, FTDI). Control + bulk + interrupt only.
-   - Server: `wnusb server list`, note the BUSID, `wnusb server share --busid <B>`.
-   - Client: `wnusb client list --host <server-ip>`, then `wnusb client attach --host <server-ip> --busid <B>`.
-   - Check: Device Manager on the client shows the adapter under *Ports (COM & LPT)* with the vendor's driver, and *Details > Hardware Ids* shows `USB\VID_xxxx&PID_yyyy`, equal to the server's. Compare descriptors with USBView on both PCs. Open the COM port in a terminal program, loop TX to RX or talk to a target, and check data both ways.
+   - Server app: select the adapter, **Share**. Client app: enter the server address, **List server devices**, select it, **Attach selected**.
+   - Check: Device Manager on the client shows the adapter under *Ports (COM & LPT)* with the vendor's driver, and *Details > Hardware Ids* shows `USB\VID_xxxx&PID_yyyy`, equal to the server's. Compare descriptors with USBView on both PCs. Open the COM port in a terminal program and check data both ways.
    - Known risk: older FTDI drivers use vendor-class URBs that UdeCx may reject (usbip-win2 issue 167). If it fails with an FTDI chip, retry with CH340/CP210x before blaming wnusb.
-2. **HID** (a spare USB keyboard, barcode scanner, or gamepad). Interrupt endpoints.
-   - Same share/attach flow. Check: appears under *Human Interface Devices* on the client, keystrokes or button reports arrive on the client, and the server no longer reacts to the device while attached.
-3. **Mass storage** (a spare USB stick, no important data). Control + bulk.
-   - Same flow. Check: a drive letter appears on the client, copy a file in and out, safely eject on the client, then `wnusb client detach --port <N>`. A stick still mounted when the link drops can be corrupted.
-   - Large copies are more sensitive to network hiccups; UASP drives fall back to bulk-only transport.
+2. **HID** (a spare USB keyboard, barcode scanner, or gamepad). Interrupt endpoints. Same flow. Check: appears under *Human Interface Devices* on the client, keystrokes or button reports arrive on the client, and the server no longer reacts while attached.
+3. **Mass storage** (a spare stick, no important data). Control + bulk. Same flow. Check: a drive letter appears on the client, copy a file in and out, safely eject on the client, then **Detach**. A stick still mounted when the link drops can be corrupted.
 
-Teardown: `wnusb client detach --all` on the client, `wnusb server unshare --all` on the server. Unshare returns the device to the server PC's own drivers (a reboot may be requested by usbipd after force-bound devices).
+Teardown: **Detach all** on the client, **Unshare all** on the server.
 
-Not expected to work in Phase 0: webcams and audio (isochronous), USB 3.x capture cards, devices relying on USB 3 streams, anti-cheat or dongle schemes that detect virtual controllers. See the feasibility report tiers 3 and 4.
-
-## Security gap (read before using on a shared network)
-
-USB/IP as shipped by both upstreams is **plain TCP on port 3240 with no encryption and no authentication**. In Phase 0 wnusb does not change the data path:
-
-- Anyone who can reach port 3240 on the server can list the *bound* devices and attach one: read a shared drive, use a shared security key, or (the other direction, a malicious server) feed crafted descriptors to the client driver.
-- Traffic, including typed keystrokes, serial data and file contents, is readable and modifiable on the path.
-- Mitigations until the TLS follow-up: use only on a trusted, isolated LAN or inside a VPN; share only while testing (`unshare --all` afterwards); narrow the upstream firewall rule to the client, for example (elevated, not exercised here) `netsh advfirewall firewall set rule name="usbipd" new remoteip=<client-ip>`; do not port-forward 3240.
-
-The planned follow-up (feasibility report, phase 0/1) is a TLS 1.3 + mTLS tunnel: the client's `usbip.exe attach` would target a local wnusb proxy on loopback, which tunnels to a wnusb proxy next to the server's loopback usbipd.
+Not expected to work in this phase: webcams and audio (isochronous), USB 3.x capture cards, devices relying on USB 3 streams, anti-cheat or dongle schemes that detect virtual controllers.
 
 ## What was and was not tested
 
-Done in the dev VM (Linux, cross-compiled to Windows):
+Done in the Linux dev VM (Qt 6.4.2, GCC 13, offscreen platform):
 
-- `go vet`, `go test -race ./...`: argv construction for every command, argument validation (option-like values never reach an upstream CLI), parsers for `usbipd state` JSON and for `usbip list/port/attach --terse` output (fixtures reproduce the upstream formatting code), doctor logic, error and admin-rights hints, the dry-run mode.
-- The real process runner against stand-in `usbipd`/`usbip` scripts (`internal/cli/e2e_test.go`).
+- The Qt build is warning-free with `-Wall -Wextra -Wpedantic`; 5 Qt Test executables pass: argv construction for every command, validation (option-like values never reach an upstream CLI), parsers for `usbipd state` JSON and `usbip list` / `port` / `attach --terse` output, error and administrator-rights hints, the real process runner (timeout, exit codes, no shell interpretation), tool-location order, and offscreen GUI tests of both windows against a fake runner.
 - `scripts/verify-upstream-cli.sh` against the pinned upstream sources: both commit hashes match, and all options, subcommands, output formats, the state JSON fields, TCP 3240, the local-subnet firewall scope and the `usbipd` service name exist in those sources.
 - Installer SHA-256 values match the real release assets.
-- Windows binaries build for amd64 and arm64.
 
-**Not tested: any real USB hardware, any Windows machine, both upstream installers, driver loading, the network path between two PCs, Device Manager contents, HVCI/Secure Boot behaviour.** Those are exactly what the manual test above is for. Output parsing is checked against the upstream source code, not against real captured output, so the first hardware run is also the first real validation of the parsers; `--dry-run` and the raw upstream CLIs are the fallback.
+**Not tested:**
+
+- Any Windows build. The MSVC / Qt 6.8 / `windeployqt` / Inno Setup path only exists in CI configuration and has not run; the `requireAdministrator` manifest, `CREATE_NO_WINDOW` handling and the Windows look of the windows are unverified.
+- The installer (`installer/wnusb.iss`): not compiled, not run.
+- Any real USB hardware, both upstream installers, **Windows driver loading**, the network path between two PCs, Device Manager contents, HVCI / Secure Boot behaviour. The Linux VM cannot run the Windows USB drivers, so this requires **two cloud Windows machines** (one server, one client); the steps are in "Two-PC test". Nothing was run on any personal or self-hosted PC.
+- Output parsing is checked against the upstream source code, not against real captured output, so the first run on Windows is also the first real validation of the parsers.
 
 ## Layout
 
 ```
-cmd/wnusb/               entry point
-internal/cli/            command dispatch, tables, doctor
-internal/usbipd/         usbipd.exe wrapper + state JSON parser
-internal/usbip/          usbip.exe wrapper + list/port/attach parsers
-internal/runner/         process runner, dry-run runner
-internal/validate/       busid / host / port validation
-internal/pins/           pinned upstream versions
-internal/testutil/       scripted mock of the upstream CLIs
+cmake/pins.cmake         pinned upstream versions (single source of truth)
+src/core/                command runner, validation, usbipd and usbip wrappers + parsers (no GUI)
+src/ui/                  shared widgets (security banner, log pane, program-location dialog)
+src/server/              wnusb-server app
+src/client/              wnusb-client app
+packaging/windows/       Server manifest for MinGW builds
+installer/wnusb.iss      Inno Setup script
+tests/                   Qt Test suites + fake upstream CLI
 scripts/                 fetch-upstream.ps1, verify-upstream-cli.sh
-THIRD_PARTY.md           upstream licenses and distribution notes
+THIRD_PARTY.md           upstream and Qt licenses, distribution notes
 ```
-
-See [THIRD_PARTY.md](THIRD_PARTY.md) for licensing of the reused stacks.
