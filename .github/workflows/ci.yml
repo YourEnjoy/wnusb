@@ -1,0 +1,21 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: GOOS=windows GOARCH=amd64 go build -o dist/wnusb-windows-amd64.exe ./cmd/wnusb
+      - run: GOOS=windows GOARCH=arm64 go build -o dist/wnusb-windows-arm64.exe ./cmd/wnusb
+      - name: Pinned upstream CLI conformance
+        run: scripts/verify-upstream-cli.sh

@@ -1,0 +1,5 @@
+/dist/
+/wnusb
+/wnusb.exe
+*.test
+*.out
