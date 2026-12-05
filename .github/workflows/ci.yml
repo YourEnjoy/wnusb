@@ -45,7 +45,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force stage | Out-Null
           Copy-Item build\bin\wnusb-server.exe, build\bin\wnusb-client.exe stage\
-          windeployqt --release --no-translations --compiler-runtime stage\wnusb-server.exe stage\wnusb-client.exe
+          windeployqt --release --translations zh_CN --compiler-runtime stage\wnusb-server.exe stage\wnusb-client.exe
       - name: Fetch pinned upstream installers (SHA-256 verified) and licence texts
         run: .\scripts\fetch-upstream.ps1 -Role all
       - name: Build installer (Inno Setup)

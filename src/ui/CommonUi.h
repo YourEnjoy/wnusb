@@ -25,16 +25,16 @@ struct ToolConfig {
 };
 
 QLabel *makeSecurityBanner(QWidget *parent);
+void retranslateSecurityBanner(QLabel *banner);
 QPlainTextEdit *makeLogView(QWidget *parent);
+void retranslateLogView(QPlainTextEdit *log);
 void appendLog(QPlainTextEdit *log, const QString &line);
 
 // Lets the user pick the upstream executable; returns false if cancelled.
 // An empty result means "use automatic detection".
 bool editProgramLocation(QWidget *parent, const QString &title, const ToolConfig &cfg, QString *newValue);
 
-constexpr const char *kPlaintextWarning =
-    "Security: USB/IP is plain text on TCP 3240 (no encryption, no authentication). "
-    "Anyone who can reach the server can read the traffic and attach any shared device. "
-    "Use only on a trusted, isolated LAN or inside a VPN.";
+// English source of the LAN banner; translated with context "wnusb::ui".
+const char *plaintextWarning();
 
 } // namespace wnusb::ui

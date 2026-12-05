@@ -1,10 +1,13 @@
 #include "ClientWindow.h"
 #include "FakeRunner.h"
+#include "I18n.h"
 #include "ServerWindow.h"
 
 #include <QLabel>
+#include <QMenuBar>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSettings>
 #include <QTableWidget>
 #include <QtTest>
 
@@ -181,6 +184,35 @@ private slots:
             QVERIFY(l);
             QVERIFY(l->text().contains(QStringLiteral("plain text")));
         }
+    }
+    void languageMenuSwitchesToChineseAndPersists() {
+        QSettings settings(QStringLiteral("wnusb-test"), QStringLiteral("tst_gui_i18n"));
+        settings.clear();
+        i18n::LanguageController languages;
+        languages.install(&settings);
+        QCOMPARE(languages.preference(), i18n::Language::System);
+        QCOMPARE(i18n::toSettingsValue(languages.preference()), QStringLiteral("system"));
+
+        FakeRunner m;
+        auto tool = cfg(QStringLiteral("usbipd"));
+        tool.settings = &settings;
+        ServerWindow w(m, tool, &languages);
+        QVERIFY(w.menuBar()->actions().size() >= 2);
+        QVERIFY(w.findChild<QLabel *>(QStringLiteral("securityBanner"))->text().contains(QStringLiteral("plain text")));
+
+        languages.setPreference(i18n::Language::ChineseSimplified, &settings);
+        QCOMPARE(settings.value(i18n::settingsKey()).toString(), QStringLiteral("zh_CN"));
+        QCOMPARE(languages.active(), i18n::Language::ChineseSimplified);
+        const QString banner = w.findChild<QLabel *>(QStringLiteral("securityBanner"))->text();
+        QVERIFY(banner.contains(QStringLiteral("明文")) || banner.contains(QStringLiteral("安全")));
+        QVERIFY(w.windowTitle().contains(QStringLiteral("服务器")) || w.windowTitle().contains(QStringLiteral("wnusb")));
+        QVERIFY(w.findChild<QPushButton *>(QStringLiteral("shareButton"))->text().contains(QStringLiteral("共享")));
+
+        languages.setPreference(i18n::Language::English, &settings);
+        QCOMPARE(settings.value(i18n::settingsKey()).toString(), QStringLiteral("en"));
+        QVERIFY(w.findChild<QLabel *>(QStringLiteral("securityBanner"))->text().contains(QStringLiteral("plain text")));
+        QCOMPARE(w.findChild<QPushButton *>(QStringLiteral("shareButton"))->text(), QStringLiteral("Share"));
+        settings.clear();
     }
 };
 

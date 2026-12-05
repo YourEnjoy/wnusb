@@ -22,11 +22,12 @@ namespace {
 enum Column { ColBus, ColVidPid, ColState, ColClient, ColDescription, ColCount };
 }
 
-ServerWindow::ServerWindow(ICommandRunner &runner, ui::ToolConfig usbipd, QWidget *parent)
+ServerWindow::ServerWindow(ICommandRunner &runner, ui::ToolConfig usbipd,
+                           i18n::LanguageController *languages, QWidget *parent)
     : QMainWindow(parent),
       runner_(runner, [this](const QString &line) { ui::appendLog(log_, line); }),
-      cfg_(std::move(usbipd)) {
-    setWindowTitle(tr("wnusb Server - share USB devices"));
+      cfg_(std::move(usbipd)),
+      languages_(languages) {
     resize(900, 640);
 
     errorSink = [this](const QString &t, const QString &m) { QMessageBox::warning(this, t, m); };
@@ -36,19 +37,19 @@ ServerWindow::ServerWindow(ICommandRunner &runner, ui::ToolConfig usbipd, QWidge
 
     auto *central = new QWidget(this);
     auto *root = new QVBoxLayout(central);
-    root->addWidget(ui::makeSecurityBanner(central));
+    banner_ = ui::makeSecurityBanner(central);
+    root->addWidget(banner_);
 
     toolLabel_ = new QLabel(central);
     toolLabel_->setObjectName(QStringLiteral("toolLabel"));
     toolLabel_->setWordWrap(true);
-    statusLabel_ = new QLabel(tr("Ready."), central);
+    statusLabel_ = new QLabel(central);
     statusLabel_->setObjectName(QStringLiteral("statusLabel"));
     statusLabel_->setWordWrap(true);
     root->addWidget(toolLabel_);
 
     table_ = new QTableWidget(0, ColCount, central);
     table_->setObjectName(QStringLiteral("deviceTable"));
-    table_->setHorizontalHeaderLabels({tr("Bus ID"), tr("VID:PID"), tr("State"), tr("Attached client"), tr("Device")});
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(QAbstractItemView::SingleSelection);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -67,17 +68,17 @@ ServerWindow::ServerWindow(ICommandRunner &runner, ui::ToolConfig usbipd, QWidge
     split->setStretchFactor(1, 1);
     root->addWidget(split, 1);
 
-    refreshBtn_ = new QPushButton(tr("Refresh"), central);
-    shareBtn_ = new QPushButton(tr("Share"), central);
-    shareBtn_->setToolTip(tr("usbipd bind --busid <id>: the device stays usable on this PC until a client attaches it."));
-    shareForceBtn_ = new QPushButton(tr("Share (force)"), central);
-    shareForceBtn_->setToolTip(tr("usbipd bind --force: this PC cannot use the device at all. Only if plain Share fails."));
-    unshareBtn_ = new QPushButton(tr("Unshare"), central);
-    unshareAllBtn_ = new QPushButton(tr("Unshare all"), central);
-    unshareAllBtn_->setToolTip(tr("Also removes shared devices that are currently unplugged."));
-    onlySharedBox_ = new QCheckBox(tr("Only shared / attached"), central);
-    for (auto *b : {refreshBtn_, shareBtn_, shareForceBtn_, unshareBtn_, unshareAllBtn_})
-        b->setObjectName(b->text().remove(QLatin1Char(' ')).remove(QLatin1Char('(')).remove(QLatin1Char(')')).toLower() + QStringLiteral("Button"));
+    refreshBtn_ = new QPushButton(central);
+    refreshBtn_->setObjectName(QStringLiteral("refreshButton"));
+    shareBtn_ = new QPushButton(central);
+    shareBtn_->setObjectName(QStringLiteral("shareButton"));
+    shareForceBtn_ = new QPushButton(central);
+    shareForceBtn_->setObjectName(QStringLiteral("shareforceButton"));
+    unshareBtn_ = new QPushButton(central);
+    unshareBtn_->setObjectName(QStringLiteral("unshareButton"));
+    unshareAllBtn_ = new QPushButton(central);
+    unshareAllBtn_->setObjectName(QStringLiteral("unshareallButton"));
+    onlySharedBox_ = new QCheckBox(central);
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(refreshBtn_);
     buttons->addWidget(shareBtn_);
@@ -90,9 +91,6 @@ ServerWindow::ServerWindow(ICommandRunner &runner, ui::ToolConfig usbipd, QWidge
     root->addWidget(statusLabel_);
     setCentralWidget(central);
 
-    auto *tools = menuBar()->addMenu(tr("&Tools"));
-    tools->addAction(tr("usbipd location..."), this, &ServerWindow::editLocation);
-
     connect(refreshBtn_, &QPushButton::clicked, this, &ServerWindow::refresh);
     connect(shareBtn_, &QPushButton::clicked, this, [this] { shareSelected(false); });
     connect(shareForceBtn_, &QPushButton::clicked, this, [this] { shareSelected(true); });
@@ -100,10 +98,44 @@ ServerWindow::ServerWindow(ICommandRunner &runner, ui::ToolConfig usbipd, QWidge
     connect(unshareAllBtn_, &QPushButton::clicked, this, &ServerWindow::unshareAll);
     connect(table_, &QTableWidget::itemSelectionChanged, this, &ServerWindow::updateButtons);
     connect(onlySharedBox_, &QCheckBox::toggled, this, [this] { applyDevices(devices_); });
+    if (languages_) connect(languages_, &i18n::LanguageController::languageChanged, this, &ServerWindow::retranslateUi);
 
     autoRefresh_.setInterval(5000);
     connect(&autoRefresh_, &QTimer::timeout, this, &ServerWindow::refreshDevices);
+    retranslateUi();
     updateButtons();
+}
+
+void ServerWindow::rebuildMenus() {
+    menuBar()->clear();
+    toolsMenu_ = menuBar()->addMenu(tr("&Tools"));
+    locationAction_ = toolsMenu_->addAction(tr("usbipd location..."), this, &ServerWindow::editLocation);
+    if (languages_) {
+        languageMenu_ = i18n::buildLanguageMenu(this, languages_, cfg_.settings);
+        menuBar()->addMenu(languageMenu_);
+    } else {
+        languageMenu_ = nullptr;
+    }
+}
+
+void ServerWindow::retranslateUi() {
+    setWindowTitle(tr("wnusb Server - share USB devices"));
+    ui::retranslateSecurityBanner(banner_);
+    ui::retranslateLogView(log_);
+    statusLabel_->setText(tr("Ready."));
+    table_->setHorizontalHeaderLabels({tr("Bus ID"), tr("VID:PID"), tr("State"), tr("Attached client"), tr("Device")});
+    refreshBtn_->setText(tr("Refresh"));
+    shareBtn_->setText(tr("Share"));
+    shareBtn_->setToolTip(tr("usbipd bind --busid <id>: the device stays usable on this PC until a client attaches it."));
+    shareForceBtn_->setText(tr("Share (force)"));
+    shareForceBtn_->setToolTip(tr("usbipd bind --force: this PC cannot use the device at all. Only if plain Share fails."));
+    unshareBtn_->setText(tr("Unshare"));
+    unshareAllBtn_->setText(tr("Unshare all"));
+    unshareAllBtn_->setToolTip(tr("Also removes shared devices that are currently unplugged."));
+    onlySharedBox_->setText(tr("Only shared / attached"));
+    rebuildMenus();
+    applyDevices(devices_);
+    if (!toolStatus_.isEmpty()) checkTools();
 }
 
 QString ServerWindow::statusText() const { return statusLabel_->text(); }

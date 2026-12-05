@@ -4,8 +4,6 @@
 #include "Validate.h"
 
 #include <QCheckBox>
-#include <QDesktopServices>
-#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -24,10 +22,9 @@
 namespace wnusb {
 
 namespace {
-QTableWidget *makeTable(const QStringList &headers, const QString &name, QWidget *parent) {
-    auto *t = new QTableWidget(0, headers.size(), parent);
+QTableWidget *makeTable(int columns, const QString &name, QWidget *parent) {
+    auto *t = new QTableWidget(0, columns, parent);
     t->setObjectName(name);
-    t->setHorizontalHeaderLabels(headers);
     t->setSelectionBehavior(QAbstractItemView::SelectRows);
     t->setSelectionMode(QAbstractItemView::SingleSelection);
     t->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -50,11 +47,12 @@ int selectedIndex(const QTableWidget *t) {
 }
 } // namespace
 
-ClientWindow::ClientWindow(ICommandRunner &runner, ui::ToolConfig usbip, QWidget *parent)
+ClientWindow::ClientWindow(ICommandRunner &runner, ui::ToolConfig usbip,
+                           i18n::LanguageController *languages, QWidget *parent)
     : QMainWindow(parent),
       runner_(runner, [this](const QString &line) { ui::appendLog(log_, line); }),
-      cfg_(std::move(usbip)) {
-    setWindowTitle(tr("wnusb Client - use USB devices from another PC"));
+      cfg_(std::move(usbip)),
+      languages_(languages) {
     resize(920, 700);
 
     errorSink = [this](const QString &t, const QString &m) { QMessageBox::warning(this, t, m); };
@@ -69,7 +67,8 @@ ClientWindow::ClientWindow(ICommandRunner &runner, ui::ToolConfig usbip, QWidget
 
     auto *central = new QWidget(this);
     auto *root = new QVBoxLayout(central);
-    root->addWidget(ui::makeSecurityBanner(central));
+    banner_ = ui::makeSecurityBanner(central);
+    root->addWidget(banner_);
 
     toolLabel_ = new QLabel(central);
     toolLabel_->setObjectName(QStringLiteral("toolLabel"));
@@ -78,46 +77,46 @@ ClientWindow::ClientWindow(ICommandRunner &runner, ui::ToolConfig usbip, QWidget
 
     hostEdit_ = new QLineEdit(central);
     hostEdit_->setObjectName(QStringLiteral("hostEdit"));
-    hostEdit_->setPlaceholderText(tr("Server PC address, e.g. 192.168.1.20"));
     portSpin_ = new QSpinBox(central);
     portSpin_->setObjectName(QStringLiteral("portSpin"));
     portSpin_->setRange(1024, 65535);
     portSpin_->setValue(pins::kDefaultUsbipPort);
-    listBtn_ = new QPushButton(tr("List server devices"), central);
+    listBtn_ = new QPushButton(central);
     listBtn_->setObjectName(QStringLiteral("listButton"));
+    hostLabel_ = new QLabel(central);
+    portLabel_ = new QLabel(central);
     auto *conn = new QHBoxLayout;
-    conn->addWidget(new QLabel(tr("Server:"), central));
+    conn->addWidget(hostLabel_);
     conn->addWidget(hostEdit_, 1);
-    conn->addWidget(new QLabel(tr("Port:"), central));
+    conn->addWidget(portLabel_);
     conn->addWidget(portSpin_);
     conn->addWidget(listBtn_);
     root->addLayout(conn);
 
-    remote_ = makeTable({tr("Bus ID"), tr("VID:PID"), tr("Shared device")}, QStringLiteral("remoteTable"), central);
+    remote_ = makeTable(3, QStringLiteral("remoteTable"), central);
     remote_->setColumnWidth(0, 70);
     remote_->setColumnWidth(1, 90);
-    attached_ = makeTable({tr("Port"), tr("VID:PID"), tr("Speed"), tr("Server / Bus ID"), tr("Attached device")}, QStringLiteral("attachedTable"), central);
+    attached_ = makeTable(5, QStringLiteral("attachedTable"), central);
     attached_->setColumnWidth(0, 50);
     attached_->setColumnWidth(1, 90);
     attached_->setColumnWidth(2, 170);
     attached_->setColumnWidth(3, 200);
 
-    attachBtn_ = new QPushButton(tr("Attach selected"), central);
+    attachBtn_ = new QPushButton(central);
     attachBtn_->setObjectName(QStringLiteral("attachButton"));
-    attachBtn_->setToolTip(tr("usbip attach: Windows then shows a virtual USB device with the real VID/PID and descriptors."));
-    onceBox_ = new QCheckBox(tr("Do not retry automatically (--once)"), central);
+    onceBox_ = new QCheckBox(central);
     auto *attachRow = new QHBoxLayout;
     attachRow->addWidget(attachBtn_);
     attachRow->addWidget(onceBox_);
     attachRow->addStretch(1);
 
-    refreshAttachedBtn_ = new QPushButton(tr("Refresh"), central);
+    refreshAttachedBtn_ = new QPushButton(central);
     refreshAttachedBtn_->setObjectName(QStringLiteral("refreshButton"));
-    detachBtn_ = new QPushButton(tr("Detach selected"), central);
+    detachBtn_ = new QPushButton(central);
     detachBtn_->setObjectName(QStringLiteral("detachButton"));
-    detachAllBtn_ = new QPushButton(tr("Detach all"), central);
+    detachAllBtn_ = new QPushButton(central);
     detachAllBtn_->setObjectName(QStringLiteral("detachAllButton"));
-    deviceMgrBtn_ = new QPushButton(tr("Open Device Manager"), central);
+    deviceMgrBtn_ = new QPushButton(central);
 #ifndef Q_OS_WIN
     deviceMgrBtn_->setEnabled(false);
 #endif
@@ -131,13 +130,15 @@ ClientWindow::ClientWindow(ICommandRunner &runner, ui::ToolConfig usbip, QWidget
     auto *top = new QWidget(central);
     auto *topLay = new QVBoxLayout(top);
     topLay->setContentsMargins(0, 0, 0, 0);
-    topLay->addWidget(new QLabel(tr("Devices shared by the server"), top));
+    remoteSectionLabel_ = new QLabel(top);
+    topLay->addWidget(remoteSectionLabel_);
     topLay->addWidget(remote_);
     topLay->addLayout(attachRow);
     auto *mid = new QWidget(central);
     auto *midLay = new QVBoxLayout(mid);
     midLay->setContentsMargins(0, 0, 0, 0);
-    midLay->addWidget(new QLabel(tr("Devices attached on this PC"), mid));
+    attachedSectionLabel_ = new QLabel(mid);
+    midLay->addWidget(attachedSectionLabel_);
     midLay->addWidget(attached_);
     midLay->addLayout(detachRow);
     log_ = ui::makeLogView(central);
@@ -151,22 +152,11 @@ ClientWindow::ClientWindow(ICommandRunner &runner, ui::ToolConfig usbip, QWidget
     split->setStretchFactor(2, 1);
     root->addWidget(split, 1);
 
-    statusLabel_ = new QLabel(tr("Enter the server address and list its devices."), central);
+    statusLabel_ = new QLabel(central);
     statusLabel_->setObjectName(QStringLiteral("statusLabel"));
     statusLabel_->setWordWrap(true);
     root->addWidget(statusLabel_);
     setCentralWidget(central);
-
-    auto *tools = menuBar()->addMenu(tr("&Tools"));
-    tools->addAction(tr("usbip location..."), this, &ClientWindow::editLocation);
-    tools->addAction(tr("Stop all automatic re-attach attempts"), this, [this] {
-        QPointer<ClientWindow> self(this);
-        client().stopAttachAll([self](const Outcome &r) {
-            if (!self) return;
-            if (!r.ok) self->fail(tr("Stop failed"), r.error);
-            else self->setStatus(tr("Stopped all automatic re-attach attempts."), false);
-        });
-    });
 
     connect(listBtn_, &QPushButton::clicked, this, &ClientWindow::listRemote);
     connect(hostEdit_, &QLineEdit::returnPressed, this, &ClientWindow::listRemote);
@@ -177,10 +167,55 @@ ClientWindow::ClientWindow(ICommandRunner &runner, ui::ToolConfig usbip, QWidget
     connect(deviceMgrBtn_, &QPushButton::clicked, this, [this] { if (openDeviceManager) openDeviceManager(); });
     connect(remote_, &QTableWidget::itemSelectionChanged, this, &ClientWindow::updateButtons);
     connect(attached_, &QTableWidget::itemSelectionChanged, this, &ClientWindow::updateButtons);
+    if (languages_) connect(languages_, &i18n::LanguageController::languageChanged, this, &ClientWindow::retranslateUi);
 
     autoRefresh_.setInterval(5000);
     connect(&autoRefresh_, &QTimer::timeout, this, &ClientWindow::refreshAttached);
+    retranslateUi();
     updateButtons();
+}
+
+void ClientWindow::rebuildMenus() {
+    menuBar()->clear();
+    toolsMenu_ = menuBar()->addMenu(tr("&Tools"));
+    locationAction_ = toolsMenu_->addAction(tr("usbip location..."), this, &ClientWindow::editLocation);
+    stopAttachAction_ = toolsMenu_->addAction(tr("Stop all automatic re-attach attempts"), this, [this] {
+        QPointer<ClientWindow> self(this);
+        client().stopAttachAll([self](const Outcome &r) {
+            if (!self) return;
+            if (!r.ok) self->fail(tr("Stop failed"), r.error);
+            else self->setStatus(tr("Stopped all automatic re-attach attempts."), false);
+        });
+    });
+    if (languages_) {
+        languageMenu_ = i18n::buildLanguageMenu(this, languages_, cfg_.settings);
+        menuBar()->addMenu(languageMenu_);
+    } else {
+        languageMenu_ = nullptr;
+    }
+}
+
+void ClientWindow::retranslateUi() {
+    setWindowTitle(tr("wnusb Client - use USB devices from another PC"));
+    ui::retranslateSecurityBanner(banner_);
+    ui::retranslateLogView(log_);
+    hostLabel_->setText(tr("Server:"));
+    portLabel_->setText(tr("Port:"));
+    hostEdit_->setPlaceholderText(tr("Server PC address, e.g. 192.168.1.20"));
+    listBtn_->setText(tr("List server devices"));
+    remote_->setHorizontalHeaderLabels({tr("Bus ID"), tr("VID:PID"), tr("Shared device")});
+    attached_->setHorizontalHeaderLabels({tr("Port"), tr("VID:PID"), tr("Speed"), tr("Server / Bus ID"), tr("Attached device")});
+    attachBtn_->setText(tr("Attach selected"));
+    attachBtn_->setToolTip(tr("usbip attach: Windows then shows a virtual USB device with the real VID/PID and descriptors."));
+    onceBox_->setText(tr("Do not retry automatically (--once)"));
+    refreshAttachedBtn_->setText(tr("Refresh"));
+    detachBtn_->setText(tr("Detach selected"));
+    detachAllBtn_->setText(tr("Detach all"));
+    deviceMgrBtn_->setText(tr("Open Device Manager"));
+    remoteSectionLabel_->setText(tr("Devices shared by the server"));
+    attachedSectionLabel_->setText(tr("Devices attached on this PC"));
+    statusLabel_->setText(tr("Enter the server address and list its devices."));
+    rebuildMenus();
 }
 
 QString ClientWindow::host() const { return hostEdit_->text().trimmed(); }

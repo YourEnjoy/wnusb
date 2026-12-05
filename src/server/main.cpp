@@ -1,5 +1,6 @@
 #include "Pins.h"
 #include "CommandRunner.h"
+#include "I18n.h"
 #include "ServerWindow.h"
 
 #include <QApplication>
@@ -11,6 +12,9 @@ int main(int argc, char *argv[]) {
     QApplication::setApplicationName(QStringLiteral("wnusb-server"));
 
     QSettings settings;
+    wnusb::i18n::LanguageController languages;
+    languages.install(&settings);
+
     wnusb::ProcessRunner runner;
     wnusb::ui::ToolConfig usbipd;
     usbipd.settingsKey = QStringLiteral("tools/usbipd");
@@ -19,7 +23,7 @@ int main(int argc, char *argv[]) {
     usbipd.exeName = QStringLiteral("usbipd.exe");
     usbipd.settings = &settings;
 
-    wnusb::ServerWindow w(runner, usbipd);
+    wnusb::ServerWindow w(runner, usbipd, &languages);
     w.show();
     QMetaObject::invokeMethod(&w, &wnusb::ServerWindow::refresh, Qt::QueuedConnection);
     return app.exec();

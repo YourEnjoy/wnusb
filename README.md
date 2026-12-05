@@ -91,6 +91,10 @@ The apps find `usbipd.exe` / `usbip.exe` in their default install folders (`C:\P
 
 They are redistributed as the **unmodified official release assets**; `scripts/fetch-upstream.ps1 -Role all` downloads them in CI, verifies the SHA-256 values in the pins table above and aborts on a mismatch. No upstream source or kernel code is in this repository. See [THIRD_PARTY.md](THIRD_PARTY.md).
 
+## Language
+
+The Server and Client UIs ship **English** (source) and **Simplified Chinese**. They follow the Windows display language on first run. Switch at any time with **Language → Follow system / English / 简体中文**; the choice is saved in the app settings (`ui/language`). The setup wizard also offers English and 简体中文 (Inno Setup built-in).
+
 ## Use
 
 **Server app** (`wnusb-server.exe`; asks for administrator rights because `usbipd bind` needs them). It lists every USB device with Bus ID, VID:PID, state (Not shared / Shared / Shared (forced) / Shared (unplugged) / Attached), the attached client and the description. Select a row:
@@ -130,7 +134,7 @@ ctest --test-dir build --output-on-failure
 mkdir stage
 copy build\bin\wnusb-server.exe stage\
 copy build\bin\wnusb-client.exe stage\
-windeployqt --release --no-translations --compiler-runtime stage\wnusb-server.exe stage\wnusb-client.exe
+windeployqt --release --translations zh_CN --compiler-runtime stage\wnusb-server.exe stage\wnusb-client.exe
 ```
 
 `stage\` is then a self-contained folder with both apps. The Server executable carries a `requireAdministrator` manifest (MSVC linker option; an `.rc` manifest is used for MinGW), the Client uses `asInvoker`.
@@ -207,6 +211,7 @@ src/server/              wnusb-server app
 src/client/              wnusb-client app
 packaging/windows/       Server manifest for MinGW builds
 installer/wnusb.iss      Inno Setup script (bundles the verified upstream installers)
+translations/           English source + zh_CN Qt catalogs (.ts/.qm)
 installer/licenses/      SOURCES.txt: upstream source tags and GPL written offer
 tests/                   Qt Test suites + fake upstream CLI
 scripts/                 fetch-upstream.ps1, verify-upstream-cli.sh

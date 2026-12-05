@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 option(WNUSB_BUILD_TESTS "Build the Qt Test suite" ON)
@@ -27,7 +28,13 @@ add_library(wnusb_core STATIC
 target_include_directories(wnusb_core PUBLIC src/core ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(wnusb_core PUBLIC Qt6::Core Qt6::Network)
 
-add_library(wnusb_ui STATIC src/ui/CommonUi.cpp)
+# translations/wnusb_zh_CN.ts is the editable catalog; the committed
+# translations/wnusb_zh_CN.qm is embedded via i18n.qrc (regenerate with
+# `lrelease translations/wnusb_zh_CN.ts -qm translations/wnusb_zh_CN.qm`).
+add_library(wnusb_ui STATIC
+  src/ui/CommonUi.cpp
+  src/ui/I18n.cpp
+  translations/i18n.qrc)
 target_include_directories(wnusb_ui PUBLIC src/ui)
 target_link_libraries(wnusb_ui PUBLIC wnusb_core Qt6::Widgets)
 

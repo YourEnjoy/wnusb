@@ -1,4 +1,5 @@
 #include "ClientWindow.h"
+#include "I18n.h"
 #include "Pins.h"
 #include "CommandRunner.h"
 
@@ -11,6 +12,9 @@ int main(int argc, char *argv[]) {
     QApplication::setApplicationName(QStringLiteral("wnusb-client"));
 
     QSettings settings;
+    wnusb::i18n::LanguageController languages;
+    languages.install(&settings);
+
     wnusb::ProcessRunner runner;
     wnusb::ui::ToolConfig usbip;
     usbip.settingsKey = QStringLiteral("tools/usbip");
@@ -19,7 +23,7 @@ int main(int argc, char *argv[]) {
     usbip.exeName = QStringLiteral("usbip.exe");
     usbip.settings = &settings;
 
-    wnusb::ClientWindow w(runner, usbip);
+    wnusb::ClientWindow w(runner, usbip, &languages);
     w.setConnection(settings.value(QStringLiteral("connection/host")).toString(),
                     settings.value(QStringLiteral("connection/port"), wnusb::pins::kDefaultUsbipPort).toInt());
     QObject::connect(&app, &QApplication::aboutToQuit, [&] {
