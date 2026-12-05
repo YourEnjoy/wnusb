@@ -1,0 +1,58 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# GitHub-hosted runners only build and run the unit tests (mocked upstream
+# CLIs). They cannot load the Windows USB drivers, so no USB test runs here.
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 6
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ qt6-base-dev libgl1-mesa-dev
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-Wall -Wextra"
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - name: Pinned upstream CLI conformance
+        run: scripts/verify-upstream-cli.sh
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.8.*
+          arch: win64_msvc2022_64
+          cache: true
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - name: Collect Qt runtime (windeployqt)
+        run: |
+          New-Item -ItemType Directory -Force stage | Out-Null
+          Copy-Item build\bin\wnusb-server.exe, build\bin\wnusb-client.exe stage\
+          windeployqt --release --translations zh_CN --compiler-runtime stage\wnusb-server.exe stage\wnusb-client.exe
+      - name: Fetch pinned upstream installers (SHA-256 verified) and licence texts
+        run: .\scripts\fetch-upstream.ps1 -Role all
+      - name: Build installer (Inno Setup)
+        run: |
+          iscc /DSourceDir="$env:GITHUB_WORKSPACE\stage" /DUpstreamDir="$env:GITHUB_WORKSPACE\dist\upstream" /DLicenseDir="$env:GITHUB_WORKSPACE\dist\licenses" /DAppVersion=0.1.0 installer\wnusb.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wnusb-windows-unverified
+          path: |
+            installer/Output/*.exe

@@ -1,0 +1,38 @@
+wnusb - bundled third-party components and where to get their source
+====================================================================
+
+The wnusb setup program contains two UNMODIFIED upstream installers, exactly as
+published in their official GitHub releases (their SHA-256 values were verified
+when this setup was built). wnusb itself is a separate program that only starts
+them as external processes.
+
+1. usbipd-win 5.3.0   (installed by the "usbipd-win" component, server PC)
+   Licence : GPL-3.0-only (see usbipd-win-COPYING.md in this folder)
+   Release : https://github.com/dorssel/usbipd-win/releases/tag/v5.3.0
+   Source  : https://github.com/dorssel/usbipd-win/tree/v5.3.0
+             commit aa3db8b82c4cb5071fd31bc54211606c70886912
+             https://github.com/dorssel/usbipd-win/archive/refs/tags/v5.3.0.tar.gz
+   It ships the Oracle VirtualBox 7.2.2 USB drivers (VBoxUSB, VBoxUSBMon),
+   licensed GPL-3.0 (see usbipd-win-Drivers-README.md in this folder). The
+   source code of VirtualBox 7.2.2 is available from
+   https://download.virtualbox.org/virtualbox/7.2.2/
+
+2. usbip-win2 0.9.7.7 (installed by the "usbip-win2" component, client PC)
+   Licence : BSD-2-Clause (see usbip-win2-LICENSE.txt in this folder)
+   Release : https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.7.7
+   Source  : https://github.com/vadimgrn/usbip-win2/tree/v.0.9.7.7
+             commit 7c219953101cc5d0ec9a0bcb3eb87259cf72bedd
+             https://github.com/vadimgrn/usbip-win2/archive/refs/tags/v.0.9.7.7.tar.gz
+
+3. Qt 6 (the wnusb apps link it dynamically; unmodified DLLs from the Qt installer)
+   Licence : LGPL-3.0 (https://www.gnu.org/licenses/lgpl-3.0.html)
+   Source  : https://download.qt.io/official_releases/qt/6.8/
+
+4. wnusb (this program): https://github.com/YourEnjoy/wnusb - see the tag this
+   setup was built from.
+
+Written offer (GPL-3.0 section 6): for at least three years after you received
+this setup, the maintainers of wnusb will give any third party, on request via
+a GitHub issue at https://github.com/YourEnjoy/wnusb/issues, a copy of the
+corresponding source of the GPL components above, for the cost of
+distribution. The links above point to the exact upstream tags.

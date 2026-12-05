@@ -1,0 +1,13 @@
+#pragma once
+// Generated from cmake/pins.cmake. Do not edit.
+namespace wnusb::pins {
+inline constexpr const char *kUsbipdVersion = "@WNUSB_USBIPD_VERSION@";
+inline constexpr const char *kUsbipdTag = "@WNUSB_USBIPD_TAG@";
+inline constexpr const char *kUsbipdCommit = "@WNUSB_USBIPD_COMMIT@";
+inline constexpr const char *kUsbipVersion = "@WNUSB_USBIP_VERSION@";
+inline constexpr const char *kUsbipTag = "@WNUSB_USBIP_TAG@";
+inline constexpr const char *kUsbipCommit = "@WNUSB_USBIP_COMMIT@";
+inline constexpr const char *kDefaultUsbipdExe = R"(C:\Program Files\usbipd-win\usbipd.exe)";
+inline constexpr const char *kDefaultUsbipExe = R"(C:\Program Files\USBip\usbip.exe)";
+inline constexpr int kDefaultUsbipPort = 3240;
+} // namespace wnusb::pins
