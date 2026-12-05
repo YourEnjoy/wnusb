@@ -13,7 +13,7 @@
 ;   usbip-win2 0.9.7.7 USBip-0.9.7.7-x64.exe                  BSD-2-Clause
 ; Licence texts and the exact upstream source tags go to {app}\licenses.
 ;
-; Languages: English (default) and Simplified Chinese (Inno built-in + CustomMessages).
+; Languages: English (default) and Simplified Chinese (vendored Unofficial ChineseSimplified.isl from Inno Setup 6.3 + CustomMessages).
 ; STATUS: compiles in CI. The resulting setup has NOT been installed or run.
 
 #ifndef SourceDir
@@ -54,7 +54,7 @@ ShowLanguageDialog=auto
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
-Name: "zh"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+Name: "zh"; MessagesFile: "languages\ChineseSimplified.isl"
 
 [CustomMessages]
 en.TypeBoth=Server and Client (one PC that does both)
